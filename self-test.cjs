@@ -37,6 +37,20 @@ const branch=require('./branch-client.cjs')
   return {ok:true,json:async()=>({statusCode:200,body:'{"error":"MISSING"}'})}
  }
  assert.equal((await branch('TEST_001')).error,'MISSING')
+ for(const amount of ['99.00',undefined]){
+  global.fetch=async(url,opt)=>{
+   const e=JSON.parse(opt.body)
+   assert.equal(e.path,'/branch/create')
+   const expected={externalOrder:'TEST_UNIT',mode:'unit'}
+   if(amount!==undefined)expected.amount=amount
+   assert.deepEqual(JSON.parse(e.body),expected)
+   assert.equal(e.headers['x-signature'],sign(e.path,e.headers['x-timestamp'],e.body))
+   return {ok:true,json:async()=>({statusCode:200,body:JSON.stringify({externalOrder:'TEST_UNIT',total:amount??null,status:'INPUT'})})}
+  }
+  const draft=await branch.amount('TEST_UNIT','unit',amount)
+  assert.equal(draft.status,'INPUT')
+  assert.equal(draft.total,amount??null)
+ }
  const mock=data=>{global.fetch=async()=>({ok:true,json:async()=>data})}
  mock({statusCode:400,body:'failure'})
  await assert.rejects(branch('TEST_001'),/rejected/)
