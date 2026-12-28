@@ -1,6 +1,59 @@
 # 拓云商城 · 子商户 API 对接指南
 
-适用版本 0.0.17。商户统一收款，子商户通过服务端制单、查询自己的订单，并可接收支付通知。这里的子商户指同一公司内部业务单元。
+## 金额收款 · 0.0.19
+
+**子商户可以指定金额，也可以让客户打开链接后填写金额。** 两种方式都调用 `POST /branch/create`。请先让主商户在「门店 → 金额收款 → 子商户 API」输入你的编号、读取设置，开启相应方式并保存单笔限额。客户使用的小程序也须支持金额收款。
+
+> 请先运行 `node self-test.cjs` 离线自测。正式环境调用制单接口会生成真实收款链接。测试模式子商户不能生成金额收款链接。
+
+### 例一 · 指定 99 元
+
+适用于实际单价为 1 元的商品。客户确认的是 **1 笔订单，99 件，合计 99.00 元**。
+
+```json
+{"externalOrder":"DEMO_001","mode":"unit","amount":"99.00"}
+```
+
+### 例二 · 客户填写金额
+
+省略 `amount` 字段。客户打开 `payUrl`，填写金额并确认明细后进入收银台。
+
+```json
+{"externalOrder":"DEMO_002","mode":"unit"}
+```
+
+以上是**签名用的内层正文**。支付宝云网关须按下文「签名与请求格式」封装成 `event` 请求。金额模式不能同时传 `items`，原有商品开单接口保持兼容。
+
+| mode | 用途 | 规则 |
+|---|---|---|
+| `unit` | 1 元商品，金额换算成数量 | 1–9999 件，只收整数元，99.50 元会被拒绝 |
+| `direct` | 按实际业务金额收款 | 必填 `subject`，例如「设计服务费」，最多 40 个字符 |
+| `match` | 按目录价格匹配商品 | 支持同一商品整数件，或两种不同商品各一件。无匹配时不能付款 |
+
+三种方式均可省略金额。指定时 `amount` 使用元字符串，最多两位小数，且须符合主商户设置的单笔范围。每笔业务使用唯一的 `externalOrder`，重试时保持单号、方式和参数不变。
+
+### Node.js 调用与查单
+
+[下载完整示例](https://github.com/eraling-cmd/Tuoyun-API-Docs/archive/refs/heads/main.zip) · [请求客户端](branch-client.cjs)
+
+```js
+const branch = require('./branch-client.cjs')
+
+// 在服务端调用。传入 "99.00" 指定金额，省略 amount 则由客户填写。
+async function createUnitOrder(externalOrder, amount) {
+  const result = await branch.amount(externalOrder, 'unit', amount)
+  if (result.error || !result.payUrl) throw new Error(result.error || result.status)
+  return result // 保存订单映射，链接只展示给对应客户
+}
+```
+
+首次制单返回 `INPUT`（待客户确认）、`order`、`externalOrder`、`expires`、`total` 和 `payUrl`。客户自行填写时，初始 `total` 为 `null`。**收到链接或返回 INPUT 都不代表已付款。**
+
+客户确认后订单号不变。调用 `await branch(externalOrder)` 查询实际金额和状态。核对订单映射、业务金额及 `PAID` 或 `DONE` 状态后再履约。若回调到达时本地尚无确定金额，请先主动查单，使用独立核对后的金额验签并去重。
+
+## 接入范围
+
+适用版本 0.0.19。商户统一收款，子商户通过服务端制单、查询自己的订单，并可接收支付通知。这里的子商户指同一公司内部业务单元。
 
 **初次对接请先离线自测，再做空单查询。** 测试域名和示例订单号都不保证交易隔离。确认商户授权及环境前，请勿调用制单和退款接口。
 
