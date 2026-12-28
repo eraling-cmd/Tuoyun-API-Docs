@@ -1,12 +1,19 @@
 'use strict';
 // 仅供子商户服务端使用。不要在小程序内保存密钥。
 module.exports=async function branch(externalOrder,items,refund=false){
+ return request(externalOrder,items,refund)
+}
+module.exports.amount=async(externalOrder,mode='unit',amount,subject)=>{
+ if(!['direct','match','unit'].includes(mode)||amount!==undefined&&typeof amount!=='string')throw Error('invalid amount settings')
+ return request(externalOrder,undefined,false,{mode,amount,subject})
+}
+async function request(externalOrder,items,refund,custom){
  const {BRANCH_ORIGIN:origin,BRANCH_ID:id,BRANCH_SECRET:key}=process.env;
  if(refund&&items!==undefined)throw Error('refund takes only externalOrder');
- const path=refund?'/branch/refund':items===undefined?'/branch/status':'/branch/create';
+ const path=refund?'/branch/refund':items===undefined&&!custom?'/branch/status':'/branch/create';
  const url=new URL(path,origin);
  if(url.protocol!=='https:'||url.username||url.password||!id||!key)throw Error('configuration');
- const body=JSON.stringify({externalOrder,items}),ts=String(Math.floor(Date.now()/1000));
+ const body=JSON.stringify({externalOrder,items,...custom}),ts=String(Math.floor(Date.now()/1000));
  const sig=require('node:crypto').createHmac('sha256',key).update([id,path,ts,body].join('\n')).digest('hex');
  const headers={'x-branch-id':id,'x-timestamp':ts,'x-signature':sig};
  const cloud=process.env.BRANCH_TRANSPORT!=='direct';
