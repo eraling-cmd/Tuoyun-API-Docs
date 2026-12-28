@@ -7,10 +7,15 @@ module.exports.amount=async(externalOrder,mode='unit',amount,subject)=>{
  if(!['direct','match','unit'].includes(mode)||amount!==undefined&&typeof amount!=='string')throw Error('invalid amount settings')
  return request(externalOrder,undefined,false,{mode,amount,subject})
 }
+module.exports.fixed=async(entry,businessRef)=>{
+ if(!['A','B','C'].includes(entry)||(entry==='C'?typeof businessRef!=='string'||!/^[A-Za-z0-9_-]{1,48}$/.test(businessRef):businessRef!==undefined))throw Error('invalid fixed entry')
+ return request(undefined,undefined,false,{mode:'fixed',entry,businessRef})
+}
+module.exports.fixedOrders=async(offset=0)=>request(undefined,undefined,false,{mode:'fixed',offset})
 async function request(externalOrder,items,refund,custom){
  const {BRANCH_ORIGIN:origin,BRANCH_ID:id,BRANCH_SECRET:key}=process.env;
  if(refund&&items!==undefined)throw Error('refund takes only externalOrder');
- const path=refund?'/branch/refund':items===undefined&&!custom?'/branch/status':'/branch/create';
+ const path=refund?'/branch/refund':items===undefined&&(!custom||custom.mode==='fixed'&&!custom.entry)?'/branch/status':'/branch/create';
  const url=new URL(path,origin);
  if(url.protocol!=='https:'||url.username||url.password||!id||!key)throw Error('configuration');
  const body=JSON.stringify({externalOrder,items,...custom}),ts=String(Math.floor(Date.now()/1000));
@@ -24,6 +29,11 @@ async function request(externalOrder,items,refund,custom){
  if(result && Object.hasOwn(result,'statusCode')){
   if(result.statusCode!==200||typeof result.body!=='string')throw Error('branch request rejected');
   try{result=JSON.parse(result.body)}catch{throw Error('invalid branch response')}
+ }
+ if(custom&&custom.mode==='fixed'){
+  if(result&&result.error)return result
+  if(custom.entry?result&&result.entry===custom.entry&&typeof result.payUrl==='string'&&result.payUrl.startsWith('https://ds.alipay.com/'):result&&Array.isArray(result.orders)&&typeof result.more==='boolean')return result
+  throw Error('invalid fixed response')
  }
  if(!result||typeof result!=='object'||Array.isArray(result)||
     (!result.error&&(result.externalOrder!==externalOrder||!(refund?result.refund:result.status)))){
