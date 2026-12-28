@@ -51,6 +51,17 @@ const branch=require('./branch-client.cjs')
   assert.equal(draft.status,'INPUT')
   assert.equal(draft.total,amount??null)
  }
+ global.fetch=async(url,opt)=>{
+  const e=JSON.parse(opt.body),input=JSON.parse(e.body)
+  assert.equal(e.headers['x-signature'],sign(e.path,e.headers['x-timestamp'],e.body))
+  assert.equal(input.mode,'fixed')
+  if(e.path==='/branch/status')return {ok:true,json:async()=>({orders:[],more:false})}
+  assert.equal(input.entry==='C'?input.businessRef:'',input.entry==='C'?'MEM_123':'')
+  return {ok:true,json:async()=>({entry:input.entry,payUrl:'https://ds.alipay.com/?scheme=mock'})}
+ }
+ for(const k of ['A','B','C'])assert.equal((await branch.fixed(k,k==='C'?'MEM_123':undefined)).entry,k)
+ await assert.rejects(branch.fixed('C'))
+ assert.equal((await branch.fixedOrders()).more,false)
  const mock=data=>{global.fetch=async()=>({ok:true,json:async()=>data})}
  mock({statusCode:400,body:'failure'})
  await assert.rejects(branch('TEST_001'),/rejected/)
