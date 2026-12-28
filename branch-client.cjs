@@ -1,0 +1,26 @@
+'use strict';
+// 仅供子商户服务端使用。不要在小程序内保存密钥。
+module.exports=async function branch(externalOrder,items,refund=false){
+ const {BRANCH_ORIGIN:origin,BRANCH_ID:id,BRANCH_SECRET:key}=process.env;
+ if(refund&&items!==undefined)throw Error('refund takes only externalOrder');
+ const path=refund?'/branch/refund':items===undefined?'/branch/status':'/branch/create';
+ const url=new URL(path,origin);
+ if(url.protocol!=='https:'||url.username||url.password||!id||!key)throw Error('configuration');
+ const body=JSON.stringify({externalOrder,items}),ts=String(Math.floor(Date.now()/1000));
+ const sig=require('node:crypto').createHmac('sha256',key).update([id,path,ts,body].join('\n')).digest('hex');
+ const headers={'x-branch-id':id,'x-timestamp':ts,'x-signature':sig};
+ const cloud=process.env.BRANCH_TRANSPORT!=='direct';
+ const payload=cloud?JSON.stringify({httpMethod:'POST',path,headers,body}):body;
+ const r=await fetch(url,{method:'POST',body:payload,signal:AbortSignal.timeout(10000),redirect:'error',headers:{'content-type':'application/json',...headers}});
+ if(!r.ok)throw Error('branch request rejected');
+ let result=await r.json();
+ if(result && Object.hasOwn(result,'statusCode')){
+  if(result.statusCode!==200||typeof result.body!=='string')throw Error('branch request rejected');
+  try{result=JSON.parse(result.body)}catch{throw Error('invalid branch response')}
+ }
+ if(!result||typeof result!=='object'||Array.isArray(result)||
+    (!result.error&&(result.externalOrder!==externalOrder||!(refund?result.refund:result.status)))){
+  throw Error('invalid branch response');
+ }
+ return result;
+};
