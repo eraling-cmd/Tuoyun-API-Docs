@@ -1,0 +1,5 @@
+.env
+.env.*
+branch.env
+*.log
+node_modules/
