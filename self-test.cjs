@@ -62,6 +62,17 @@ const branch=require('./branch-client.cjs')
  for(const k of ['A','B','C'])assert.equal((await branch.fixed(k,k==='C'?'MEM_123':undefined)).entry,k)
  await assert.rejects(branch.fixed('C'))
  assert.equal((await branch.fixedOrders()).more,false)
+ for(const amount of [undefined,'0.00','-1','1.234','1e2',10])await assert.rejects(branch.createDirect('TEST_D',amount,'设计服务费'),/invalid amount/)
+ await assert.rejects(branch.createDirect('TEST_D','10.00',' '),/invalid subject/)
+ global.fetch=async(url,opt)=>{
+  const e=JSON.parse(opt.body)
+  assert.equal(e.path,'/branch/create')
+  assert.equal(e.httpMethod,'POST')
+  assert.deepEqual(JSON.parse(e.body),{externalOrder:'TEST_D',mode:'direct',amount:'10.25',subject:'设计服务费'})
+  assert.equal(e.headers['x-signature'],sign(e.path,e.headers['x-timestamp'],e.body))
+  return {ok:true,json:async()=>({statusCode:200,body:JSON.stringify({externalOrder:'TEST_D',status:'OPEN',total:'10.25'})})}
+ }
+ assert.equal((await branch.createDirect('TEST_D','10.25','设计服务费')).total,'10.25')
  const mock=data=>{global.fetch=async()=>({ok:true,json:async()=>data})}
  mock({statusCode:400,body:'failure'})
  await assert.rejects(branch('TEST_001'),/rejected/)
