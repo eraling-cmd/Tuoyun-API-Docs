@@ -41,3 +41,12 @@ async function request(externalOrder,items,refund,custom){
  }
  return result;
 };
+
+/** 指定金额下单。金额使用元字符串，收款事由由业务系统提供。 */
+module.exports.createDirect=async function createDirect(externalOrder,amount,subject){
+ if(arguments.length!==3||typeof externalOrder!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(externalOrder)||/^FC_[a-f0-9]{32}$/.test(externalOrder))throw Error('invalid externalOrder')
+ if(typeof amount!=='string'||!/^(0|[1-9][0-9]*)(\.[0-9]{1,2})?$/.test(amount)||!/[1-9]/.test(amount))throw Error('invalid amount')
+ if(typeof subject!=='string'||!subject.trim()||Array.from(subject.trim()).length>40)throw Error('invalid subject')
+ if(process.env.BRANCH_TRANSPORT==='direct')throw Error('set BRANCH_TRANSPORT=event for cloud gateway')
+ return request(externalOrder,undefined,false,{mode:'direct',amount,subject:subject.trim()})
+}
