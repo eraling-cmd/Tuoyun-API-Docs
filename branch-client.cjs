@@ -15,7 +15,8 @@ module.exports.fixedOrders=async(offset=0)=>request(undefined,undefined,false,{m
 async function request(externalOrder,items,refund,custom){
  const {BRANCH_ORIGIN:origin,BRANCH_ID:id,BRANCH_SECRET:key}=process.env;
  if(refund&&items!==undefined)throw Error('refund takes only externalOrder');
- const path=refund?'/branch/refund':items===undefined&&(!custom||custom.mode==='fixed'&&!custom.entry)?'/branch/status':'/branch/create';
+ const lookup=items===undefined&&(!custom?.mode||custom.mode==='fixed'&&!custom.entry);
+ const path=refund?'/branch/refund':lookup?'/branch/status':'/branch/create';
  const url=new URL(path,origin);
  if(url.protocol!=='https:'||url.username||url.password||!id||!key)throw Error('configuration');
  const body=JSON.stringify({externalOrder,items,...custom}),ts=String(Math.floor(Date.now()/1000));
@@ -42,11 +43,22 @@ async function request(externalOrder,items,refund,custom){
  return result;
 };
 
-/** 指定金额下单。金额使用元字符串，收款事由由业务系统提供。 */
-module.exports.createDirect=async function createDirect(externalOrder,amount,subject){
- if(arguments.length!==3||typeof externalOrder!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(externalOrder)||/^FC_[a-f0-9]{32}$/.test(externalOrder))throw Error('invalid externalOrder')
+function checkChannel(channel){
+ if(channel!==undefined&&!['A','B','C'].includes(channel))throw Error('invalid channel')
+}
+
+/** 仅查单。channel 可选，只用于核验。 */
+module.exports.status=async(externalOrder,channel)=>{
+ checkChannel(channel)
+ return request(externalOrder,undefined,false,{channel})
+}
+
+/** 商户确认启用 0.0.29 后才可按单传 channel。省略时保留旧正文。 */
+module.exports.createDirect=async function createDirect(externalOrder,amount,subject,channel){
+ if(arguments.length<3||arguments.length>4||typeof externalOrder!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(externalOrder)||/^FC_[a-f0-9]{32}$/.test(externalOrder))throw Error('invalid externalOrder')
+ checkChannel(channel)
  if(typeof amount!=='string'||!/^(0|[1-9][0-9]*)(\.[0-9]{1,2})?$/.test(amount)||!/[1-9]/.test(amount))throw Error('invalid amount')
  if(typeof subject!=='string'||!subject.trim()||Array.from(subject.trim()).length>40)throw Error('invalid subject')
  if(process.env.BRANCH_TRANSPORT==='direct')throw Error('set BRANCH_TRANSPORT=event for cloud gateway')
- return request(externalOrder,undefined,false,{mode:'direct',amount,subject:subject.trim()})
+ return request(externalOrder,undefined,false,{mode:'direct',amount,subject:subject.trim(),channel})
 }

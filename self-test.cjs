@@ -1,7 +1,7 @@
 'use strict'
 const assert=require('node:assert/strict'),crypto=require('node:crypto')
 const verify=require('./verify-paid.cjs')
-const id='demo_01',key='DEMO_ONLY_NOT_A_REAL_SECRET_00000000'
+const id='demo_01',key=crypto.randomBytes(32).toString('hex')
 const env={BRANCH_ID:id,BRANCH_SECRET:key,BRANCH_ORIGIN:'https://example.invalid'}
 const local={branchId:id,externalOrder:'TEST_001',order:'a'.repeat(32),total:'1.50'}
 const ts=String(Math.floor(Date.now()/1000))
@@ -64,15 +64,38 @@ const branch=require('./branch-client.cjs')
  assert.equal((await branch.fixedOrders()).more,false)
  for(const amount of [undefined,'0.00','-1','1.234','1e2',10])await assert.rejects(branch.createDirect('TEST_D',amount,'设计服务费'),/invalid amount/)
  await assert.rejects(branch.createDirect('TEST_D','10.00',' '),/invalid subject/)
- global.fetch=async(url,opt)=>{
-  const e=JSON.parse(opt.body)
-  assert.equal(e.path,'/branch/create')
-  assert.equal(e.httpMethod,'POST')
-  assert.deepEqual(JSON.parse(e.body),{externalOrder:'TEST_D',mode:'direct',amount:'10.25',subject:'设计服务费'})
-  assert.equal(e.headers['x-signature'],sign(e.path,e.headers['x-timestamp'],e.body))
-  return {ok:true,json:async()=>({statusCode:200,body:JSON.stringify({externalOrder:'TEST_D',status:'OPEN',total:'10.25'})})}
+ let calls=0
+ for(const channel of [undefined,'A','B','C']){
+  const externalOrder='TEST_CHANNEL_'+(channel??'DEFAULT')+'_001'
+  const args=channel===undefined?[]:[channel]
+  const fields=channel===undefined?{}:{channel}
+  let path='/branch/create'
+  let expected={externalOrder,mode:'direct',amount:'10.25',subject:'设计服务费',...fields}
+  global.fetch=async(url,opt)=>{
+   calls++
+   const e=JSON.parse(opt.body)
+   assert.equal(url.href,env.BRANCH_ORIGIN+path)
+   assert.equal(e.path,path)
+   assert.equal(e.httpMethod,'POST')
+   assert.equal(e.body,JSON.stringify(expected))
+   assert.equal(Object.hasOwn(e.headers,'channel'),false)
+   assert.equal(Object.hasOwn(opt.headers,'channel'),false)
+   assert.match(e.headers['x-timestamp'],/^\d{10}$/)
+   assert.equal(e.headers['x-signature'],sign(path,e.headers['x-timestamp'],e.body))
+   return {ok:true,json:async()=>({statusCode:200,body:JSON.stringify({externalOrder,status:'OPEN',total:'10.25'})})}
+  }
+  assert.equal((await branch.createDirect(externalOrder,'10.25','设计服务费',...args)).total,'10.25')
+  path='/branch/status'
+  expected={externalOrder,...fields}
+  assert.equal((await branch.status(externalOrder,...args)).status,'OPEN')
+  expected={externalOrder}
+  assert.equal((await branch(externalOrder)).status,'OPEN')
  }
- assert.equal((await branch.createDirect('TEST_D','10.25','设计服务费')).total,'10.25')
+ for(const invalid of ['','a','B ','D',null,1,true,['A'],{}]){
+  await assert.rejects(branch.createDirect('TEST_INVALID','10.25','设计服务费',invalid),/invalid channel/)
+  await assert.rejects(branch.status('TEST_INVALID',invalid),/invalid channel/)
+ }
+ assert.equal(calls,12)
  const mock=data=>{global.fetch=async()=>({ok:true,json:async()=>data})}
  mock({statusCode:400,body:'failure'})
  await assert.rejects(branch('TEST_001'),/rejected/)
